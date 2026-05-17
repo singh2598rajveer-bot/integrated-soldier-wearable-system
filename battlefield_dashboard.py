@@ -1,135 +1,122 @@
 import streamlit as st
 import pandas as pd
-import joblib
-import os
-import folium
-from streamlit_folium import st_folium
 import plotly.graph_objects as go
+import joblib
 
-# --- 1. Page Configuration ---
-st.set_page_config(page_title="BMS Command Center", layout="wide", page_icon="🪖")
+# Set up the tactical interface
+st.set_page_config(layout="wide", page_title="BMS - Tactical Edge")
 
-# --- 2. Load the AI Engine ---
-@st.cache_resource # Caches the model so it doesn't reload on every slider click
+# Load the AI Model and the Data
+@st.cache_resource
 def load_model():
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    model_path = os.path.join(script_dir, 'health_status_model.pkl')
     try:
-        return joblib.load(model_path), True
-    except FileNotFoundError:
-        return None, False
+        return joblib.load('health_status_model.pkl')
+    except:
+        return None
 
-model, model_loaded = load_model()
+@st.cache_data
+def load_data():
+    try:
+        return pd.read_csv('squad_telemetry.csv')
+    except:
+        return pd.DataFrame()
 
-# --- 3. Sidebar (Data Telemetry Input) ---
-st.sidebar.title("📡 Wearable Telemetry Link")
-st.sidebar.markdown("Simulate incoming data from the soldier's edge node.")
+model = load_model()
+df = load_data()
 
-soldier_id = st.sidebar.selectbox("Select Soldier ID", ["S-01", "S-02", "S-03", "S-04", "S-05"])
+st.title("Integrated Smart Soldier Wearable System")
+st.markdown("### Combat Monitoring & Situational Awareness Command Center")
 
-st.sidebar.subheader("Biometrics & Hardware")
-hr = st.sidebar.slider("Heart Rate (bpm)", 40, 200, 85)
-spo2 = st.sidebar.slider("SpO2 Level (%)", 70, 100, 96)
-temp = st.sidebar.slider("Body Temp (°C)", 34.0, 40.0, 37.0, step=0.1)
-speed = st.sidebar.slider("Movement Speed (km/h)", 0.0, 15.0, 4.0, step=0.1)
-battery = st.sidebar.slider("Battery Level (%)", 0, 100, 85)
+# --- SIDEBAR: Network Status & Live Inputs ---
+st.sidebar.header("📡 LoRaWAN Mesh Topology")
+# THIS IS THE NEW FEATURE: The EW Jamming Simulator
+ew_attack = st.sidebar.checkbox("🚨 SIMULATE EW JAMMING (Isolate Soldier 1)", value=False)
 
-st.sidebar.subheader("Geospatial Coordinates")
-# Defaulting to mountainous terrain coordinates (Leh/Ladakh region)
-lat = st.sidebar.number_input("Latitude", value=34.152600, format="%.6f")
-lon = st.sidebar.number_input("Longitude", value=77.577100, format="%.6f")
-
-# --- 4. Predictive Analytics ---
-if model_loaded:
-    # Package data exactly as the model expects it
-    input_data = pd.DataFrame({
-        'Heart_Rate': [hr],
-        'SpO2_Level': [spo2],
-        'Body_Temp': [temp],
-        'Movement_Speed': [speed],
-        'Battery_Level': [battery]
-    })
-    status = model.predict(input_data)[0]
+if ew_attack:
+    st.sidebar.error("⚠️ EW Attack Detected. Main link severed. Mesh rerouting active.")
 else:
-    status = "Unknown"
+    st.sidebar.success("✅ Network Optimal. Direct links established.")
 
-# --- 5. Main UI Layout ---
-st.title("🛡️ Integrated Soldier Wearable System")
-st.markdown("Real-time combat monitoring and situational awareness dashboard.")
+st.sidebar.markdown("---")
+st.sidebar.header("🧪 Live AI Diagnostics")
+test_hr = st.sidebar.slider("Simulated Heart Rate (BPM)", 50, 200, 85)
+test_spo2 = st.sidebar.slider("Simulated SpO2 (%)", 80, 100, 98)
+test_temp = st.sidebar.slider("Simulated Body Temp (°C)", 34.0, 41.0, 36.5)
+test_speed = st.sidebar.slider("Simulated Speed (km/h)", 0.0, 25.0, 5.0)
+test_battery = st.sidebar.slider("Simulated Battery (%)", 0, 100, 80)
 
-col1, col2 = st.columns([2, 1]) # Make the map column slightly wider
+# --- MAIN UI: Three Columns for the ultimate layout ---
+col1, col2, col3 = st.columns([1.5, 1.5, 1])
 
-# --- Left Column: Situational Awareness (Map) ---
+# Column 1: The New Decentralized Mesh Visualizer
 with col1:
-    st.subheader("🗺️ Tactical Map")
+    st.subheader("Live Network Topology")
+    st.markdown("Visualizing decentralized multi-hop data routing.")
     
-    # Determine marker color based on AI prediction
-    if status == 'Optimal':
-        marker_color = 'green'
-        icon_type = 'info-sign'
-    elif status == 'Fatigued':
-        marker_color = 'orange'
-        icon_type = 'warning-sign'
-    elif status == 'Critical':
-        marker_color = 'red'
-        icon_type = 'exclamation-sign'
+    # Define Node positions (X, Y)
+    nodes = {'Command Center': (0, 0), 'Soldier 1': (-2, 2), 'Soldier 2': (2, 2), 'Soldier 3': (0, 3)}
+    
+    fig_net = go.Figure()
+    
+    # Logic for routing lines based on the EW Attack
+    if not ew_attack:
+        # Normal operations: Everyone connects to Command
+        edges = [('Soldier 1', 'Command Center'), ('Soldier 2', 'Command Center'), ('Soldier 3', 'Command Center')]
+        line_color = 'cyan'
     else:
-        marker_color = 'gray'
-        icon_type = 'question-sign'
+        # Jammed operations: Soldier 1 is cut off from Command, bounces off Soldier 3
+        edges = [('Soldier 1', 'Soldier 3'), ('Soldier 3', 'Command Center'), ('Soldier 2', 'Command Center')]
+        line_color = 'orange' # Orange indicates a mesh-hop
+        
+        # Draw the broken jammed line
+        fig_net.add_trace(go.Scatter(x=[nodes['Soldier 1'][0], nodes['Command Center'][0]], 
+                                     y=[nodes['Soldier 1'][1], nodes['Command Center'][1]],
+                                     mode='lines', line=dict(color='red', dash='dot', width=1), name='Jammed Signal'))
 
-    # Create the map centered on the soldier
-    m = folium.Map(location=[lat, lon], zoom_start=15, tiles="CartoDB positron")
-    
-    # Add the interactive marker
-    folium.Marker(
-        [lat, lon],
-        popup=f"<b>{soldier_id}</b><br>Status: {status}",
-        tooltip=f"View {soldier_id}",
-        icon=folium.Icon(color=marker_color, icon=icon_type)
-    ).add_to(m)
+    # Draw the active edges
+    for edge in edges:
+        x0, y0 = nodes[edge[0]]
+        x1, y1 = nodes[edge[1]]
+        fig_net.add_trace(go.Scatter(x=[x0, x1], y=[y0, y1], mode='lines', line=dict(color=line_color, width=3), showlegend=False))
 
-    # Render map in Streamlit
-    st_folium(m, width=700, height=500)
+    # Draw the Nodes
+    node_x = [pos[0] for pos in nodes.values()]
+    node_y = [pos[1] for pos in nodes.values()]
+    node_names = list(nodes.keys())
+    fig_net.add_trace(go.Scatter(x=node_x, y=node_y, mode='markers+text', text=node_names, textposition="bottom center",
+                                 marker=dict(size=20, color='lightgreen', line=dict(width=2, color='white')), name='Active Nodes'))
 
-# --- Right Column: Health Monitoring (Gauges) ---
+    fig_net.update_layout(height=400, template="plotly_dark", showlegend=False, xaxis=dict(visible=False), yaxis=dict(visible=False))
+    st.plotly_chart(fig_net, use_container_width=True)
+
+
+# Column 2: The Engineering Graph (Signal Processing)
 with col2:
-    st.subheader("⚕️ Vitals Monitoring")
-    
-    # Status Alert Box
-    if status == "Optimal":
-        st.success(f"**{soldier_id} Status: OPTIMAL** \n\n Unit is fully operational.")
-    elif status == "Fatigued":
-        st.warning(f"**{soldier_id} Status: FATIGUED** \n\n Monitor closely. Endurance dropping.")
-    elif status == "Critical":
-        st.error(f"**{soldier_id} Status: CRITICAL** \n\n IMMEDIATE EVAC / ASSISTANCE REQUIRED.")
-    else:
-        st.error("⚠️ Model not loaded. Please ensure 'health_status_model.pkl' is in the directory.")
+    if not df.empty:
+        st.subheader("Edge Filter Analysis")
+        st.markdown("Raw sensor artifacting vs. embedded digital filtering.")
+        
+        soldier_data = df[df['Soldier_ID'] == 1] # Auto-focus on Soldier 1 for the demo
+        
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=soldier_data['Timestamp'], y=soldier_data['Raw_Heart_Rate'], mode='lines', name='Raw (Noisy)', line=dict(color='gray', dash='dot')))
+        fig.add_trace(go.Scatter(x=soldier_data['Timestamp'], y=soldier_data['Filtered_Heart_Rate'], mode='lines', name='Filtered (Edge)', line=dict(color='red', width=2)))
+        fig.update_layout(height=400, template="plotly_dark", xaxis_title="Mission Timeline", yaxis_title="HR (BPM)", margin=dict(l=0, r=0, t=0, b=0))
+        st.plotly_chart(fig, use_container_width=True)
 
-    # Helper function to create clean gauges
-    def create_gauge(value, title, min_val, max_val, safe_min, safe_max):
-        fig = go.Figure(go.Indicator(
-            mode = "gauge+number",
-            value = value,
-            title = {'text': title},
-            gauge = {
-                'axis': {'range': [min_val, max_val]},
-                'bar': {'color': "black"},
-                'steps': [
-                    {'range': [min_val, safe_min], 'color': "lightcoral"},
-                    {'range': [safe_min, safe_max], 'color': "lightgreen"},
-                    {'range': [safe_max, max_val], 'color': "lightcoral" if title != "Battery (%)" else "lightgreen"}
-                ]
-            }
-        ))
-        fig.update_layout(height=200, margin=dict(l=10, r=10, t=40, b=10))
-        return fig
-
-    # Render Plotly Gauges
-    # HR: Safe zone roughly 60-120 bpm for active patrol
-    st.plotly_chart(create_gauge(hr, "Heart Rate (BPM)", 40, 200, 60, 120), use_container_width=True)
-    
-    # SpO2: Safe zone > 90%
-    st.plotly_chart(create_gauge(spo2, "SpO2 Level (%)", 70, 100, 90, 100), use_container_width=True)
-    
-    # Battery: Safe zone > 25%
-    st.plotly_chart(create_gauge(battery, "Battery (%)", 0, 100, 25, 100), use_container_width=True)
+# Column 3: The Live AI Prediction
+with col3:
+    st.subheader("AI Readiness")
+    if model is not None:
+        input_data = pd.DataFrame([[test_hr, test_spo2, test_temp, test_speed, test_battery]], columns=['Heart_Rate', 'SpO2_Level', 'Body_Temp', 'Movement_Speed', 'Battery_Level'])
+        prediction = model.predict(input_data)[0]
+        
+        if prediction == 'Critical':
+            st.error(f"🚨 STATUS: {prediction.upper()}")
+        elif prediction == 'Fatigued':
+            st.warning(f"⚠️ STATUS: {prediction.upper()}")
+        else:
+            st.success(f"✅ STATUS: {prediction.upper()}")
+            
+        st.metric("Live SpO2", f"{test_spo2}%")
+        st.metric("Battery", f"{test_battery}%")
